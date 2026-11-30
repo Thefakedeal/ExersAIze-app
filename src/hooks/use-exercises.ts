@@ -1,22 +1,27 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Alert } from 'react-native';
 
-import { getDefaultExercises } from '@/services/default-data';
-import { customExerciseStore } from '@/services/exercise-storage';
+import { customExerciseStore, defaultExerciseStore } from '@/services/exercise-storage';
+import { syncDefaultExercises } from '@/services/exercise-sync';
 
 export function useExercises() {
   const customExercises = useSyncExternalStore(
     customExerciseStore.subscribe,
     customExerciseStore.getSnapshot
   );
-  const defaultExercises = getDefaultExercises();
+  const defaultExercises = useSyncExternalStore(
+    defaultExerciseStore.subscribe,
+    defaultExerciseStore.getSnapshot
+  );
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
 
-    customExerciseStore
-      .ensureLoaded()
+    Promise.all([
+      customExerciseStore.ensureLoaded(),
+      defaultExerciseStore.ensureLoaded(),
+    ])
       .then(() => {
         if (isMounted) setLoading(false);
       })
@@ -27,23 +32,16 @@ export function useExercises() {
         }
       });
 
+    void syncDefaultExercises();
+
     return () => {
       isMounted = false;
     };
-  }, []);
-
-  const refresh = useCallback(async () => {
-    try {
-      await customExerciseStore.refresh();
-    } catch {
-      Alert.alert('Error', 'Failed to load exercises. Please try again.');
-    }
   }, []);
 
   return {
     customExercises,
     defaultExercises,
     loading,
-    refresh,
   };
 }

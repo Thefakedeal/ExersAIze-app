@@ -13,22 +13,26 @@ type ExerciseRow = {
   created_at: number | null;
 };
 
+function mapRowToExerciseItem(row: ExerciseRow): ExerciseItem {
+  return {
+    id: row.id,
+    name: row.name,
+    type: row.type as ExerciseType,
+    categories: JSON.parse(row.categories) as string[],
+    trackMetrics: JSON.parse(row.track_metrics) as TrackMetric[],
+    note: row.note ?? undefined,
+    isCustom: row.is_custom === 1,
+    createdAt: row.created_at ?? undefined,
+  };
+}
+
 async function loadCustomExercises(): Promise<ExerciseItem[]> {
   try {
     const db = await getDb();
     const rows = await db.getAllAsync<ExerciseRow>(
       'SELECT * FROM exercises WHERE is_custom = 1 ORDER BY created_at DESC'
     );
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      type: r.type as ExerciseType,
-      categories: JSON.parse(r.categories) as string[],
-      trackMetrics: JSON.parse(r.track_metrics) as TrackMetric[],
-      note: r.note ?? undefined,
-      isCustom: true,
-      createdAt: r.created_at ?? undefined,
-    }));
+    return rows.map(mapRowToExerciseItem);
   } catch (error) {
     console.error('Failed to load custom exercises from storage:', error);
     return [];
@@ -36,6 +40,21 @@ async function loadCustomExercises(): Promise<ExerciseItem[]> {
 }
 
 export const customExerciseStore = createStore<ExerciseItem[]>(loadCustomExercises, []);
+
+async function loadDefaultExercises(): Promise<ExerciseItem[]> {
+  try {
+    const db = await getDb();
+    const rows = await db.getAllAsync<ExerciseRow>(
+      'SELECT * FROM exercises WHERE is_custom = 0 ORDER BY name ASC'
+    );
+    return rows.map(mapRowToExerciseItem);
+  } catch (error) {
+    console.error('Failed to load default exercises from storage:', error);
+    return [];
+  }
+}
+
+export const defaultExerciseStore = createStore<ExerciseItem[]>(loadDefaultExercises, []);
 
 type StorageListener = () => void;
 const listeners = new Set<StorageListener>();
@@ -60,6 +79,11 @@ export function subscribeToExerciseUpdates(listener: StorageListener): () => voi
 export async function getCustomExercises(): Promise<ExerciseItem[]> {
   await customExerciseStore.ensureLoaded();
   return customExerciseStore.get();
+}
+
+export async function getDefaultExercises(): Promise<ExerciseItem[]> {
+  await defaultExerciseStore.ensureLoaded();
+  return defaultExerciseStore.get();
 }
 
 export async function saveCustomExercise(data: {
@@ -162,4 +186,43 @@ export async function deleteCustomExercise(id: string): Promise<void> {
     console.error('Failed to delete custom exercise from storage:', error);
     throw error;
   }
+}
+
+export async function upsertDefaultExercises(exercises: ExerciseItem[]): Promise<void> {
+  const db = await getDb();
+
+  await db.withTransactionAsync(async () => {
+    for (const exercise of exercises) {
+      const categories = JSON.stringify(exercise.categories);
+      const trackMetrics = JSON.stringify(exercise.trackMetrics);
+      const createdAt = exercise.createdAt ?? null;
+
+      await db.runAsync(
+        `INSERT OR IGNORE INTO exercises (id, name, type, categories, track_metrics, note, is_custom, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+        exercise.id,
+        exercise.name,
+        exercise.type,
+        categories,
+        trackMetrics,
+        exercise.note ?? null,
+        createdAt
+      );
+
+      await db.runAsync(
+        `UPDATE exercises
+         SET name = ?, type = ?, categories = ?, track_metrics = ?, note = ?, created_at = ?
+         WHERE id = ? AND is_custom = 0`,
+        exercise.name,
+        exercise.type,
+        categories,
+        trackMetrics,
+        exercise.note ?? null,
+        createdAt,
+        exercise.id
+      );
+    }
+  });
+
+  await defaultExerciseStore.refresh();
 }

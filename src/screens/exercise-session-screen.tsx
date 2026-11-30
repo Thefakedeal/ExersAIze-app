@@ -26,12 +26,8 @@ import { ClockIcon, ListCheckIcon, PlusIcon } from '@/components/ui/icons';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { SelectExerciseScreen } from '@/screens/select-exercise-screen';
-import {
-  findDefaultExerciseByName,
-  getDefaultExerciseById,
-  getDefaultRoutines,
-} from '@/services/default-data';
-import { getCustomExercises } from '@/services/exercise-storage';
+import { getDefaultRoutines } from '@/services/default-data';
+import { getCustomExercises, getDefaultExercises } from '@/services/exercise-storage';
 import { getCustomRoutines, saveCustomRoutine } from '@/services/routine-storage';
 import {
   getScheduledOccurrenceById,
@@ -225,16 +221,19 @@ export function ExerciseSessionScreen({
           resolvedTitle = routine.name;
           resolvedDescription = routine.description ?? '';
 
-          const customExercises = await getCustomExercises();
+          const [customExercises, defaultExercises] = await Promise.all([
+            getCustomExercises(),
+            getDefaultExercises(),
+          ]);
           resolvedExercises = (routine.exercises ?? []).map((rEx, idx) => {
             let matched = customExercises.find(
               (libEx) => libEx.id === rEx.exerciseId || libEx.name === rEx.name
             );
             if (!matched && rEx.exerciseId) {
-              matched = getDefaultExerciseById(rEx.exerciseId);
+              matched = defaultExercises.find((libEx) => libEx.id === rEx.exerciseId);
             }
             if (!matched && rEx.name) {
-              matched = findDefaultExerciseByName(rEx.name);
+              matched = defaultExercises.find((libEx) => libEx.name === rEx.name);
             }
 
               const setCount = Math.max(1, rEx.sets || 3);
