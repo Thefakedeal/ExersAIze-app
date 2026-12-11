@@ -43,6 +43,21 @@ function normalizeTrackOption(value: string): TrackMetric | null {
   }
 }
 
+function toApiExerciseType(type: ExerciseType): 'strength' | 'bodyweight' {
+  return type === 'Bodyweight' ? 'bodyweight' : 'strength';
+}
+
+function toApiTrackOption(metric: TrackMetric): 'reps' | 'time' | 'distance' {
+  switch (metric) {
+    case 'Time':
+      return 'time';
+    case 'Distance':
+      return 'distance';
+    default:
+      return 'reps';
+  }
+}
+
 function mapApiExerciseToExerciseItem(apiExercise: ApiExercise): ExerciseItem {
   const trackMetrics = apiExercise.track_options
     .map(normalizeTrackOption)
@@ -82,4 +97,20 @@ export async function fetchCustomExercises(): Promise<ExerciseItem[]> {
   } while (page <= lastPage);
 
   return exercises;
+}
+
+export async function createCustomExercise(exercise: ExerciseItem): Promise<ExerciseItem> {
+  const { data } = await fetchApi<{ data: ApiExercise }>('/api/custom-exercises', {
+    method: 'POST',
+    authenticated: true,
+    body: {
+      name: exercise.name,
+      description: exercise.note ?? null,
+      exercise_type: toApiExerciseType(exercise.type),
+      categories: exercise.categories,
+      track_options: exercise.trackMetrics.map(toApiTrackOption),
+    },
+  });
+
+  return mapApiExerciseToExerciseItem(data);
 }

@@ -188,43 +188,55 @@ export async function deleteCustomExercise(id: string): Promise<void> {
   }
 }
 
+// SQLite allows only one transaction at a time per connection. Exercise syncs
+// can overlap (default + custom, or repeated mounts), so serialize the writes.
+let writeQueue: Promise<unknown> = Promise.resolve();
+
+function queueWrite<T>(operation: () => Promise<T>): Promise<T> {
+  const result = writeQueue.then(operation, operation);
+  writeQueue = result.catch(() => undefined);
+  return result;
+}
+
 async function upsertExercises(exercises: ExerciseItem[], isCustom: 0 | 1): Promise<void> {
   const db = await getDb();
 
-  await db.withTransactionAsync(async () => {
-    for (const exercise of exercises) {
-      const categories = JSON.stringify(exercise.categories);
-      const trackMetrics = JSON.stringify(exercise.trackMetrics);
-      const createdAt = exercise.createdAt ?? null;
+  await queueWrite(() =>
+    db.withTransactionAsync(async () => {
+      for (const exercise of exercises) {
+        const categories = JSON.stringify(exercise.categories);
+        const trackMetrics = JSON.stringify(exercise.trackMetrics);
+        const createdAt = exercise.createdAt ?? null;
 
-      await db.runAsync(
-        `INSERT OR IGNORE INTO exercises (id, name, type, categories, track_metrics, note, is_custom, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        exercise.id,
-        exercise.name,
-        exercise.type,
-        categories,
-        trackMetrics,
-        exercise.note ?? null,
-        isCustom,
-        createdAt
-      );
+        await db.runAsync(
+          `INSERT OR IGNORE INTO exercises (id, name, type, categories, track_metrics, note, is_custom, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          exercise.id,
+          exercise.name,
+          exercise.type,
+          categories,
+          trackMetrics,
+          exercise.note ?? null,
+          isCustom,
+          createdAt
+        );
 
-      await db.runAsync(
-        `UPDATE exercises
-         SET name = ?, type = ?, categories = ?, track_metrics = ?, note = ?, created_at = ?
-         WHERE id = ? AND is_custom = ?`,
-        exercise.name,
-        exercise.type,
-        categories,
-        trackMetrics,
-        exercise.note ?? null,
-        createdAt,
-        exercise.id,
-        isCustom
-      );
-    }
-  });
+        await db.runAsync(
+          `UPDATE exercises
+           SET name = ?, type = ?, categories = ?, track_metrics = ?, note = ?, created_at = ?
+           WHERE id = ? AND is_custom = ?`,
+          exercise.name,
+          exercise.type,
+          categories,
+          trackMetrics,
+          exercise.note ?? null,
+          createdAt,
+          exercise.id,
+          isCustom
+        );
+      }
+    })
+  );
 }
 
 export async function upsertDefaultExercises(exercises: ExerciseItem[]): Promise<void> {
@@ -234,5 +246,31 @@ export async function upsertDefaultExercises(exercises: ExerciseItem[]): Promise
 
 export async function upsertCustomExercises(exercises: ExerciseItem[]): Promise<void> {
   await upsertExercises(exercises, 1);
+  await customExerciseStore.refresh();
+}
+
+export async function replaceCustomExercise(
+  localId: string,
+  exercise: ExerciseItem
+): Promise<void> {
+  const db = await getDb();
+
+  await queueWrite(() =>
+    db.withTransactionAsync(async () => {
+      await db.runAsync('DELETE FROM exercises WHERE id = ? AND is_custom = 1', localId);
+      await db.runAsync(
+        `INSERT OR REPLACE INTO exercises (id, name, type, categories, track_metrics, note, is_custom, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+        exercise.id,
+        exercise.name,
+        exercise.type,
+        JSON.stringify(exercise.categories),
+        JSON.stringify(exercise.trackMetrics),
+        exercise.note ?? null,
+        exercise.createdAt ?? Date.now()
+      );
+    })
+  );
+
   await customExerciseStore.refresh();
 }
