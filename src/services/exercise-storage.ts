@@ -188,7 +188,7 @@ export async function deleteCustomExercise(id: string): Promise<void> {
   }
 }
 
-export async function upsertDefaultExercises(exercises: ExerciseItem[]): Promise<void> {
+async function upsertExercises(exercises: ExerciseItem[], isCustom: 0 | 1): Promise<void> {
   const db = await getDb();
 
   await db.withTransactionAsync(async () => {
@@ -199,30 +199,40 @@ export async function upsertDefaultExercises(exercises: ExerciseItem[]): Promise
 
       await db.runAsync(
         `INSERT OR IGNORE INTO exercises (id, name, type, categories, track_metrics, note, is_custom, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         exercise.id,
         exercise.name,
         exercise.type,
         categories,
         trackMetrics,
         exercise.note ?? null,
+        isCustom,
         createdAt
       );
 
       await db.runAsync(
         `UPDATE exercises
          SET name = ?, type = ?, categories = ?, track_metrics = ?, note = ?, created_at = ?
-         WHERE id = ? AND is_custom = 0`,
+         WHERE id = ? AND is_custom = ?`,
         exercise.name,
         exercise.type,
         categories,
         trackMetrics,
         exercise.note ?? null,
         createdAt,
-        exercise.id
+        exercise.id,
+        isCustom
       );
     }
   });
+}
 
+export async function upsertDefaultExercises(exercises: ExerciseItem[]): Promise<void> {
+  await upsertExercises(exercises, 0);
   await defaultExerciseStore.refresh();
+}
+
+export async function upsertCustomExercises(exercises: ExerciseItem[]): Promise<void> {
+  await upsertExercises(exercises, 1);
+  await customExerciseStore.refresh();
 }

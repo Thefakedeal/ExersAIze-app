@@ -8,7 +8,7 @@ import { AuthProvider, useAuth } from '@/providers/auth-provider';
 import { DistanceUnitProvider } from '@/providers/distance-unit-provider';
 import { ThemeProvider } from '@/providers/theme-provider';
 import { WeightUnitProvider } from '@/providers/weight-unit-provider';
-import { syncDefaultExercises } from '@/services/exercise-sync';
+import { syncCustomExercises, syncDefaultExercises } from '@/services/exercise-sync';
 
 export default function RootLayout() {
   useEffect(() => {
@@ -31,6 +31,13 @@ export default function RootLayout() {
 function RootNavigator() {
   const { status, skipped } = useAuth();
   const theme = useTheme();
+
+  // Custom exercises require authentication, so sync them once the user is signed in.
+  useEffect(() => {
+    if (status === 'authenticated') {
+      void syncCustomExercises();
+    }
+  }, [status]);
 
   // Wait for the stored token to be read (and validated) before deciding which
   // screen to show, so the auth screen never flashes for a signed-in user.

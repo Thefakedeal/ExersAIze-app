@@ -1,15 +1,23 @@
-import { fetchDefaultExercises } from './exercise-api';
-import { upsertDefaultExercises } from './exercise-storage';
+import { fetchCustomExercises, fetchDefaultExercises } from './exercise-api';
+import { upsertCustomExercises, upsertDefaultExercises } from './exercise-storage';
 
-let syncPromise: Promise<void> | null = null;
+let defaultSyncPromise: Promise<void> | null = null;
 
 export function syncDefaultExercises(): Promise<void> {
-  if (!syncPromise) {
-    syncPromise = fetchDefaultExercises()
+  if (!defaultSyncPromise) {
+    defaultSyncPromise = fetchDefaultExercises()
       .then(upsertDefaultExercises)
       .catch((error) => {
         console.error('Default exercise sync failed:', error);
       });
   }
-  return syncPromise;
+  return defaultSyncPromise;
+}
+
+export function syncCustomExercises(): Promise<void> {
+  return fetchCustomExercises()
+    .then(upsertCustomExercises)
+    .catch((error) => {
+      console.error('Custom exercise sync failed:', error);
+    });
 }

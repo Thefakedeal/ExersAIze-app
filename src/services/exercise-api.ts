@@ -1,8 +1,9 @@
-import { EXERCISES_API_URL } from '@/constants/api';
+import { fetchApi } from '@/services/api-client';
 import { ExerciseItem, ExerciseType, TrackMetric } from '@/types/exercise';
 
 type ApiExercise = {
-  id: number;
+  uuid: string;
+  is_custom: boolean;
   name: string;
   description: string | null;
   exercise_type: string;
@@ -12,8 +13,15 @@ type ApiExercise = {
   updated_at: string;
 };
 
-type ApiExercisesResponse = {
+type ApiExerciseListResponse = {
   data: ApiExercise[];
+};
+
+type ApiPaginatedExercisesResponse = ApiExerciseListResponse & {
+  meta: {
+    current_page: number;
+    last_page: number;
+  };
 };
 
 function normalizeExerciseType(value: string): ExerciseType {
@@ -41,33 +49,37 @@ function mapApiExerciseToExerciseItem(apiExercise: ApiExercise): ExerciseItem {
     .filter((metric): metric is TrackMetric => metric !== null);
 
   return {
-    id: String(apiExercise.id),
+    id: apiExercise.uuid,
     name: apiExercise.name,
     type: normalizeExerciseType(apiExercise.exercise_type),
     categories: apiExercise.categories,
     trackMetrics: trackMetrics.length > 0 ? trackMetrics : ['Reps'],
-    isCustom: false,
+    isCustom: apiExercise.is_custom,
     note: apiExercise.description ?? undefined,
     createdAt: new Date(apiExercise.created_at).getTime() || undefined,
   };
 }
 
 export async function fetchDefaultExercises(): Promise<ExerciseItem[]> {
-  const response = await fetch(EXERCISES_API_URL, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-  });
-
-  if (!response.ok) {
-    throw new Error(`Failed to fetch exercises: ${response.status} ${response.statusText}`);
-  }
-
-  const json: unknown = await response.json();
-
-  if (!json || typeof json !== 'object' || !('data' in json) || !Array.isArray(json.data)) {
-    throw new Error('Invalid response structure from exercises API');
-  }
-
-  const { data } = json as ApiExercisesResponse;
+  const { data } = await fetchApi<ApiExerciseListResponse>('/api/exercises', { cache: false });
   return data.map(mapApiExerciseToExerciseItem);
+}
+
+export async function fetchCustomExercises(): Promise<ExerciseItem[]> {
+  const exercises: ExerciseItem[] = [];
+  let page = 1;
+  let lastPage = 1;
+
+  do {
+    const { data, meta } = await fetchApi<ApiPaginatedExercisesResponse>(
+      `/api/custom-exercises?page=${page}`,
+      { authenticated: true, cache: false }
+    );
+
+    exercises.push(...data.map(mapApiExerciseToExerciseItem));
+    lastPage = meta.last_page;
+    page += 1;
+  } while (page <= lastPage);
+
+  return exercises;
 }
