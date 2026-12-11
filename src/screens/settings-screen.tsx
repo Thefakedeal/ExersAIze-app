@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
+import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Switch, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SafeArea } from '@/components/safe-area';
@@ -10,8 +11,9 @@ import { ThemedView } from '@/components/themed-view';
 import { ChevronRightIcon } from '@/components/ui/icons';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useThemePreference } from '@/providers/theme-provider';
+import { useAuth } from '@/providers/auth-provider';
 import { useDistanceUnit } from '@/providers/distance-unit-provider';
+import { useThemePreference } from '@/providers/theme-provider';
 import { useWeightUnit } from '@/providers/weight-unit-provider';
 
 type SegmentedOption<T extends string | number> = {
@@ -139,6 +141,14 @@ const DURATION_OPTIONS: SegmentedOption<'minutes' | 'hoursMinutes'>[] = [
 export function SettingsScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { user, logout } = useAuth();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    await logout();
+  };
 
   const { preference, setPreference } = useThemePreference();
   const appearance = preference ?? 'system';
@@ -177,6 +187,44 @@ export function SettingsScreen() {
           ]}
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerContainer}>
+            <Section title="Account">
+              {user ? (
+                <View style={styles.accountRow}>
+                  <View style={styles.accountInfo}>
+                    <ThemedText type="default">{user.name}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {user.email}
+                    </ThemedText>
+                  </View>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={handleLogout}
+                    disabled={loggingOut}
+                    style={styles.logoutButton}>
+                    {loggingOut ? (
+                      <ActivityIndicator size="small" color={theme.error} />
+                    ) : (
+                      <ThemedText type="smallBold" themeColor="error">
+                        Log out
+                      </ThemedText>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => router.push('/auth')}
+                  style={styles.row}>
+                  <ThemedText type="default" style={styles.rowLabel}>
+                    Sign in
+                  </ThemedText>
+                  <View style={styles.rowControl}>
+                    <ChevronRightIcon size={20} color={theme.textSecondary} />
+                  </View>
+                </TouchableOpacity>
+              )}
+            </Section>
+
             <Section title="Appearance">
               <Row label="Theme">
                 <SegmentedControl
@@ -319,6 +367,21 @@ const styles = StyleSheet.create({
   },
   rowControl: {
     alignItems: 'center',
+  },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    gap: Spacing.two,
+  },
+  accountInfo: {
+    flex: 1,
+  },
+  logoutButton: {
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
   },
   divider: {
     height: 1,
